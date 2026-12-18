@@ -1,0 +1,5 @@
+fastapi==0.168.0
+uvicorn==0.56.0
+docker==7.2.0
+psutil==7.2.2
+httpx==0.29.0

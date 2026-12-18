@@ -1,0 +1,67 @@
+# ValidatorWatch beside a PulseChain validator stack.
+#
+# Host networking is required so 127.0.0.1 RPC ports (geth, beacon, mev-boost)
+# and the public-IP check are the host's, not the container's. Do not add a
+# ports: section while network_mode is host.
+#
+# /var/run/docker.sock is root-equivalent. This app only inspects containers,
+# reads logs, and reads stats. If a read-only mount rejects the Docker API
+# (the socket is bidirectional), remove the :ro flag.
+
+services:
+  validatorwatch:
+    build: .
+    image: validatorwatch:local
+    container_name: validatorwatch
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      BIND_ADDRESS: ${BIND_ADDRESS:-0.0.0.0}
+      PORT: ${PORT:-8080}
+      CONTAINER_GETH: ${CONTAINER_GETH:-geth}
+      CONTAINER_BEACON: ${CONTAINER_BEACON:-beacon}
+      CONTAINER_VALIDATOR: ${CONTAINER_VALIDATOR:-validator}
+      CONTAINER_MEVBOOST: ${CONTAINER_MEVBOOST:-mev-boost}
+      GETH_RPC: ${GETH_RPC:-http://127.0.0.1:8545}
+      GETH_IPC: ${GETH_IPC:-}
+      BEACON_API: ${BEACON_API:-http://127.0.0.1:5052}
+      GETH_P2P_PORT: ${GETH_P2P_PORT:-30303}
+      BEACON_P2P_PORT: ${BEACON_P2P_PORT:-12000,13000}
+      MEV_BOOST_URL: ${MEV_BOOST_URL:-http://127.0.0.1:18550}
+      DATA_DIR: ${DATA_DIR:-}
+      HOST_ROOT: /host
+      HOST_PROC: /host/proc
+      REFRESH_SECONDS: ${REFRESH_SECONDS:-10}
+      HTTP_TIMEOUT: ${HTTP_TIMEOUT:-4}
+      LOG_LINES: ${LOG_LINES:-25}
+      DDNS_HOSTNAME: ${DDNS_HOSTNAME:-}
+      WAN_STATE_PATH: ${WAN_STATE_PATH:-/data/wan.json}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - validatorwatch-data:/data
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+        bind:
+          propagation: rslave
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional. No-IP's official Dynamic Update Client. These lines stay
+  # commented so `docker compose up -d` does not pull or start this image.
+  # Create noip-duc.env (see the README), uncomment the service, then
+  # `docker compose up -d` starts it with ValidatorWatch. No ports.
+  #
+  # noip-duc:
+  #   image: ghcr.io/noipcom/noip-duc:latest
+  #   container_name: noip-duc
+  #   env_file:
+  #     - noip-duc.env
+  #   restart: unless-stopped
+
+volumes:
+  validatorwatch-data:

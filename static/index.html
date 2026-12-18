@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#000000" />
+  <title>ValidatorWatch</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="/static/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: "#000000",
+            pulse: { DEFAULT: "#00b4ff", deep: "#0080ff", violet: "#8000ff" }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="/static/vendor/chart.umd.min.js"></script>
+</head>
+<body class="page min-h-screen bg-ink text-white" x-data="dashboard()" x-init="start()">
+  <main class="wrap">
+    <header class="banner" :data-level="level()" aria-live="polite">
+      <div class="brand">
+        <p class="kicker">PulseChain</p>
+        <h1>ValidatorWatch</h1>
+        <p class="sub" x-text="subtitle()"></p>
+      </div>
+      <div class="banner-status">
+        <p class="eyebrow">System</p>
+        <p class="status-word" :class="levelClass(level())" x-text="summary().title"></p>
+        <p class="clock" x-text="summary().headline"></p>
+        <p class="clock" x-text="clockLine()"></p>
+      </div>
+    </header>
+
+    <div class="strip alerts" x-show="alerts().length" x-cloak>
+      <template x-for="alert in alerts()" :key="alert">
+        <span class="chip" x-text="alert"></span>
+      </template>
+    </div>
+    <div class="strip notes" x-show="notes().length" x-cloak>
+      <template x-for="note in notes()" :key="note">
+        <p class="note" x-text="note"></p>
+      </template>
+    </div>
+    <p class="empty" x-show="error" x-text="error"></p>
+    <p class="empty" x-show="!data && !error">Reading the host…</p>
+
+    <section x-show="data" x-cloak>
+      <h2 class="section-title">Host</h2>
+      <div class="cards">
+        <article class="card" :data-level="host().cpu?.level || 'unknown'">
+          <p class="label">CPU</p>
+          <p class="figure" :class="levelClass(host().cpu?.level)" x-text="pct(host().cpu?.percent)"></p>
+          <p class="hint">share of the machine</p>
+          <div class="spark"><canvas x-ref="cpuChart"></canvas></div>
+        </article>
+        <article class="card" :data-level="host().memory?.level || 'unknown'">
+          <p class="label">Memory</p>
+          <p class="figure" :class="levelClass(host().memory?.level)" x-text="pct(host().memory?.percent)"></p>
+          <p class="hint" x-text="memLine()"></p>
+          <div class="spark"><canvas x-ref="memChart"></canvas></div>
+        </article>
+        <article class="card" :data-level="diskLevel()">
+          <p class="label">Disk free</p>
+          <template x-for="disk in disks()" :key="disk.path">
+            <div>
+              <p class="figure" :class="levelClass(disk.level)" x-text="diskFree(disk)"></p>
+              <p class="hint" x-text="diskHint(disk)"></p>
+              <p class="path" :title="disk.path" x-text="disk.path"></p>
+              <p class="hint" x-show="disk.note" x-text="disk.note"></p>
+            </div>
+          </template>
+          <p class="hint" x-show="!disks().length">No disk reading</p>
+        </article>
+        <article class="card" :data-level="host().load?.level || 'unknown'">
+          <p class="label">System</p>
+          <dl class="sys">
+            <div>
+              <dt>Load</dt>
+              <dd x-text="loadLine()"></dd>
+            </div>
+            <div>
+              <dt>Uptime</dt>
+              <dd x-text="host().uptime_label || '—'"></dd>
+            </div>
+            <div>
+              <dt>In</dt>
+              <dd x-text="rate(host().network?.rx_bps)"></dd>
+            </div>
+            <div>
+              <dt>Out</dt>
+              <dd x-text="rate(host().network?.tx_bps)"></dd>
+            </div>
+          </dl>
+        </article>
+
+        <article class="card wide" :data-level="net().internet?.level || 'unknown'">
+          <div class="card-top">
+            <div>
+              <p class="label">Public IP</p>
+              <p class="ip" :class="levelClass(wan().ip ? 'ok' : 'unknown')" x-text="wan().ip || 'Unknown'"></p>
+              <p class="hint" x-text="wanLine()"></p>
+              <p class="hint" x-show="wanHistory()" x-text="wanHistory()"></p>
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+              <span class="pill" :data-level="net().internet?.level || 'unknown'" x-text="onlineWord()"></span>
+              <span class="pill" x-show="ddnsPill()" x-cloak :data-level="ddns().level || 'unknown'" x-text="ddnsText()"></span>
+            </div>
+          </div>
+          <div class="checks">
+            <template x-for="item in checks()" :key="item.host">
+              <span class="pill" :data-level="checkLevel(item)" x-text="checkText(item)"></span>
+            </template>
+          </div>
+        </article>
+      </div>
+
+      <h2 class="section-title">Containers</h2>
+      <div class="cards">
+        <template x-for="card in containerCards()" :key="card.id">
+          <article class="card" :data-level="card.level || 'unknown'">
+            <div class="card-top">
+              <div>
+                <p class="label" x-text="card.title"></p>
+                <p class="name" x-text="card.name || 'not set'"></p>
+              </div>
+              <span class="pill" :data-level="card.level || 'unknown'" x-text="card.status_label || card.status"></span>
+            </div>
+            <dl class="metrics">
+              <div>
+                <dt>CPU</dt>
+                <dd x-text="pct(card.cpu_percent)"></dd>
+              </div>
+              <div>
+                <dt>RAM</dt>
+                <dd x-text="card.memory_label || '—'"></dd>
+              </div>
+              <div>
+                <dt>Up</dt>
+                <dd x-text="card.uptime_label || '—'"></dd>
+              </div>
+            </dl>
+            <p class="hint" x-text="containerMeta(card)"></p>
+            <p class="hint" x-show="card.detail" x-text="card.detail"></p>
+            <div class="logs">
+              <template x-for="(line, index) in card.logs || []" :key="card.id + '-' + index">
+                <div class="log" :class="line.level === 'error' ? 'log-error' : line.level === 'warn' ? 'log-warn' : ''" x-text="line.text"></div>
+              </template>
+              <p class="log quiet" x-show="!(card.logs || []).length" x-text="card.log_note || 'No log lines'"></p>
+            </div>
+          </article>
+        </template>
+      </div>
+
+      <h2 class="section-title">Chain</h2>
+      <div class="cards">
+        <article class="card" :data-level="chainLevel(chain().geth)">
+          <div class="card-top">
+            <p class="label">Execution</p>
+            <span class="pill" :data-level="chain().geth?.level || 'unknown'" x-text="word(chain().geth)"></span>
+          </div>
+          <p class="figure" x-text="chainFigure(chain().geth?.block, 'block')"></p>
+          <p class="hint" x-text="chain().geth?.summary || 'No answer'"></p>
+          <p class="hint" :class="chain().geth?.inbound_warn ? 'level-warn' : ''" x-text="peerLine(chain().geth)"></p>
+          <p class="hint" x-text="portLine(chain().geth)"></p>
+        </article>
+        <article class="card" :data-level="chainLevel(chain().beacon)">
+          <div class="card-top">
+            <p class="label">Consensus</p>
+            <span class="pill" :data-level="chain().beacon?.level || 'unknown'" x-text="word(chain().beacon)"></span>
+          </div>
+          <p class="figure" x-text="chainFigure(chain().beacon?.head_slot, 'slot')"></p>
+          <p class="hint" x-text="chain().beacon?.summary || 'No answer'"></p>
+          <p class="hint" :class="chain().beacon?.inbound_warn ? 'level-warn' : ''" x-text="peerLine(chain().beacon)"></p>
+          <p class="hint" x-text="portLine(chain().beacon)"></p>
+        </article>
+        <article class="card" :data-level="chain().mev?.level || 'unknown'">
+          <div class="card-top">
+            <p class="label">MEV-Boost</p>
+            <span class="pill" :data-level="chain().mev?.level || 'unknown'" x-text="word(chain().mev)"></span>
+          </div>
+          <p class="figure" x-text="mevFigure()"></p>
+          <p class="hint" x-text="chain().mev?.summary || 'No answer'"></p>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Local only. Leave this tab open.</span>
+      <span x-text="versionLine()"></span>
+    </footer>
+  </main>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/vendor/alpine.min.js" defer></script>
+</body>
+</html>

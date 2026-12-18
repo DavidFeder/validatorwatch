@@ -1,0 +1,24 @@
+# The Deployment listens on 0.0.0.0 with hostNetwork, so the node LAN
+# address answers on port 8080. This ClusterIP is for in-cluster callers.
+# Do not port-forward 8080 from the WAN.
+#
+# Set BIND_ADDRESS=127.0.0.1 on the Deployment to keep the page on the
+# node loopback. The Service will not answer until you set it back.
+# A NodePort is optional and only for a trusted LAN:
+#   type: NodePort
+#   nodePort: 30880
+apiVersion: v1
+kind: Service
+metadata:
+  name: validatorwatch
+  namespace: validatorwatch
+  labels:
+    app.kubernetes.io/name: validatorwatch
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: validatorwatch
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

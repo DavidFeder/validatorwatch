@@ -1,0 +1,110 @@
+# ValidatorWatch sees containers on the node where this pod runs.
+# It does not reach other machines. On a host that is not a Kubernetes
+# node, run the docker-compose file on that host instead.
+#
+# k3s uses containerd. /var/run/docker.sock exists only when Docker is also
+# installed on that node. If the socket is missing, delete the docker-sock
+# volume and volumeMount before apply. The pod then still serves host,
+# WAN, and chain cards, and the container cards stay "unknown".
+# A hostPath of type Socket will not create a fake directory, but the pod
+# will not start until the socket exists.
+#
+# Mounting the host root is what makes disk free space real. It can also
+# read every file on the node. Prefer a narrower hostPath plus DATA_DIR
+# if you do not want that.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: validatorwatch
+  namespace: validatorwatch
+  labels:
+    app.kubernetes.io/name: validatorwatch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: validatorwatch
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: validatorwatch
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # Import the image on this node first, then pin it. A pod with
+      # hostNetwork can land anywhere, and k3s will not pull :local.
+      # nodeName: validator-01
+      containers:
+        - name: validatorwatch
+          image: docker.io/library/validatorwatch:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: BIND_ADDRESS
+              value: "0.0.0.0"
+            - name: PORT
+              value: "8080"
+            - name: HOST_ROOT
+              value: /host
+            - name: HOST_PROC
+              value: /host/proc
+            - name: GETH_RPC
+              value: http://127.0.0.1:8545
+            - name: BEACON_API
+              value: http://127.0.0.1:5052
+            - name: MEV_BOOST_URL
+              value: http://127.0.0.1:18550
+            - name: CONTAINER_GETH
+              value: geth
+            - name: CONTAINER_BEACON
+              value: beacon
+            - name: CONTAINER_VALIDATOR
+              value: validator
+            - name: CONTAINER_MEVBOOST
+              value: mev-boost
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              host: 127.0.0.1
+            initialDelaySeconds: 3
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              host: 127.0.0.1
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "500m"
+              memory: 256Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+              readOnly: true
+            - name: host-root
+              mountPath: /host
+              readOnly: true
+              mountPropagation: HostToContainer
+      volumes:
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+        - name: host-root
+          hostPath:
+            path: /
+            type: Directory
